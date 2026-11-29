@@ -1,0 +1,10 @@
+{
+  "device_id": "baliza-01",
+  "parcel_id": "parcela-maiz-01",
+  "measurements": {
+    "temperature_c": 36.2,
+    "humidity_rh": 72,
+    "soil_temperature_c": 29.1,
+    "soil_moisture_pct": 19.5
+  }
+}

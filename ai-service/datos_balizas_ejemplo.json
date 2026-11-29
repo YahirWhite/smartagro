@@ -1,0 +1,21 @@
+{
+  "proyecto": "AgroAlerta",
+  "version_esquema": "1.0.0",
+  "arquitectura_red": {"red_local_campo": "AgroAlerta_Net", "gateway_local": "baliza_suelo_01", "endpoint_backend": "POST /api/v1/telemetria"},
+  "payload_baliza_climatica": {
+    "nodo_id": "baliza_clima_01", "tipo_nodo": "climatica", "timestamp_unix": 1795924800,
+    "telemetria": {"temp_ambiente_1_c":24.5,"temp_ambiente_2_c":24.6,"temp_ambiente_promedio_c":24.55,"humedad_relativa_1_pct":68.0,"humedad_relativa_2_pct":69.0,"humedad_relativa_promedio_pct":68.5,"temp_sonda_1_c":23.8,"temp_sonda_2_c":23.9,"presion_barometrica_hpa":878.4,"lluvia_detectada":false,"lluvia_intensidad_raw":4095},
+    "estado_sistema":{"bateria_voltaje":4.12,"bateria_pct":94,"rssi_wifi":-62}
+  },
+  "payload_baliza_suelo": {
+    "nodo_id":"baliza_suelo_01","tipo_nodo":"suelo","timestamp_unix":1795924800,
+    "telemetria":{"humedad_resistiva_1_pct":42,"humedad_resistiva_2_pct":45,"humedad_capacitiva_pct":76.5,"temp_suelo_c":22.1,"conductividad_ec_us_cm":850,"tds_ppm":425,"ec_valida_por_riego":true,"ec_cooldown_activo":true},
+    "estado_sistema":{"sd_disponible":true,"registros_pendientes_sd":0,"bateria_voltaje":4.05,"bateria_pct":88,"rssi_wifi":-67}
+  },
+  "payload_nodo_dron": {
+    "nodo_id":"dron_sonda_01","tipo_nodo":"dron_contacto","vuelo_id":"mision_ejemplo","punto_inspeccion_id":4,"timestamp_unix":1795925120,
+    "telemetria_contacto":{"contacto_confirmado_mpu":true,"inclinacion_grados":2.4,"humedad_suelo_pct":18.2,"temp_suelo_c":28.7,"conductividad_ec_us_cm":310,"tds_ppm":155,"micro_riego_activado":true},
+    "diagnostico_preliminar":{"vari_zona_origen":0.14,"causa_probable":"deficit_hidrico_localizado"},
+    "estado_sistema":{"bateria_voltaje":3.92,"bateria_pct":76}
+  }
+}
