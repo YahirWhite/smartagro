@@ -11,6 +11,7 @@ from pathlib import Path
 import cv2
 from processor import load_rgb, analyze_image
 from leaf_review import analyze_leaf_polygons
+from auto_leaf import analyze_auto_leaves
 
 SUFFIXES={'.jpg', '.jpeg', '.png', '.webp'}
 
@@ -37,6 +38,9 @@ def run_batch(input_dir, output_dir, regions_path=None):
         try:
             img=load_rgb(photo)
             report,layers=analyze_image(img)
+            auto_report,auto_layers=analyze_auto_leaves(img)
+            layers.update(auto_layers)
+            report["automatic_leaf_review"]=auto_report
             entries=regions.get(label,[])
             if entries:
                 leaf_results, overlay=analyze_leaf_polygons(img,entries)
@@ -56,10 +60,12 @@ def run_batch(input_dir, output_dir, regions_path=None):
             (target/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
             reports.append({'file':label,'status':'ok','report':str((target/'report.json').relative_to(out)),
                             'green_cover_heuristic_pct':report['metrics']['green_cover_percent_heuristic'],
-                            'leaf_regions_reviewed':len(report['leaf_regions'])})
+                            'leaf_regions_reviewed':len(report['leaf_regions']),
+                            'automatic_candidates':auto_report['unverified_leaf_candidate_count'],
+                            'visual_observation':auto_report['observation_status']})
         except (ValueError, OSError, RuntimeError, cv2.error) as error:
             reports.append({'file':label,'status':'error','message':str(error)})
-    summary={'project':'AgroVision AI','version':'0.2.0','analysis_type':'exploratory_rgb_batch',
+    summary={'project':'AgroVision AI','version':'0.3.0','analysis_type':'exploratory_rgb_batch',
              'files_total':len(photos),'files_ok':sum(x['status']=='ok' for x in reports),
              'files_error':sum(x['status']=='error' for x in reports),
              'diagnosis':'no_concluyente',

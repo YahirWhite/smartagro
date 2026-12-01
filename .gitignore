@@ -1,10 +1,12 @@
 # Python y entornos virtuales
 .venv/
+**/.venv/
 venv/
 __pycache__/
 **/__pycache__/
 *.pyc
 **/*.pyc
+.pytest_cache/
 
 # Claves y configuraciones privadas
 .env
@@ -21,10 +23,19 @@ vision-service/.env.*
 .DS_Store
 Thumbs.db
 
-# Datos locales, salidas y logs
-ai-service/datos_balizas.json
+# Modelos y archivos temporales
+*.pt
+*.pth
+*.backup
+*.backup_*
+*.zip
+
+# Datos locales, salidas, pruebas y logs
+**/datos_balizas.json
 ai-service/datos_adaptados/
 ai-service/reporte_balizas.json
 ai-service/*.log
-vision-service/outputs/
 vision-service/*.log
+**/outputs/
+**/pruebas_qwen_*/
+**/reporte_qwen_validacion.json

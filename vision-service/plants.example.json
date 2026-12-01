@@ -1,0 +1,5 @@
+{
+  "plants": [
+    {"plant_id": "planta_01", "bbox_xyxy": [400, 180, 3600, 2850]}
+  ]
+}

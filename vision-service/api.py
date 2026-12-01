@@ -7,8 +7,9 @@ import cv2
 import numpy as np
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from processor import MAX_PIXELS, analyze_image
+from auto_leaf import analyze_auto_leaves
 
-app = FastAPI(title="AgroVision AI", version="0.2.0")
+app = FastAPI(title="AgroVision AI", version="0.3.0")
 MAX_UPLOAD = 30 * 1024 * 1024
 
 
@@ -20,7 +21,7 @@ def require_api_key(x_agro_key: str = Header(default="", alias="X-Agro-Key")) ->
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "agrovision-ai", "version": "0.2.0"}
+    return {"status": "ok", "service": "agrovision-ai", "version": "0.3.0"}
 
 @app.post("/v1/vision/analyze", dependencies=[Depends(require_api_key)])
 async def analyze(file: UploadFile = File(...), roi: str | None = Form(None), include_images: bool = Form(False)):
@@ -36,6 +37,9 @@ async def analyze(file: UploadFile = File(...), roi: str | None = Form(None), in
         raise HTTPException(413, "Imagen supera 25 MP")
     try:
         report, layers = analyze_image(img, roi=roi)
+        auto_report, auto_layers = analyze_auto_leaves(img)
+        report["automatic_leaf_review"] = auto_report
+        layers.update(auto_layers)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     if include_images:
@@ -71,10 +75,12 @@ async def analyze_batch(files: list[UploadFile] = File(...)):
                 results.append({"filename": file.filename, "status": "error", "error": "Imagen invalida o supera 25 MP"})
                 continue
             report, _ = analyze_image(frame)
+            auto_report, _ = analyze_auto_leaves(frame)
+            report["automatic_leaf_review"] = auto_report
         except (ValueError, cv2.error) as exc:
             results.append({"filename": file.filename, "status": "error", "error": str(exc)})
             continue
         results.append({"filename": file.filename, "status": "ok", "report": report})
-    return {"project": "AgroVision AI", "version": "0.2.0", "files_total": len(files),
+    return {"project": "AgroVision AI", "version": "0.3.0", "files_total": len(files),
             "diagnosis": "no_concluyente", "results": results,
             "warning": "Análisis RGB exploratorio; no identifica enfermedad ni insectos."}

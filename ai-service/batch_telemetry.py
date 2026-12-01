@@ -124,9 +124,14 @@ def analyze_batch(document):
         raise ValueError('Demasiados nodos')
 
     # Un único llamado a Ollama para explicar el conjunto; NO cambia las alertas.
-    contextual={r['device_id']:{'tipo_nodo':r['tipo_nodo'],
-        'telemetria':r['telemetria_original'], 'estado_sistema':r['estado_sistema'],
-        'alertas':r['alerts']} for r in results}
+    # Contexto compacto para Qwen. El reporte mantiene la telemetria completa.
+    contextual = {
+        r['device_id']: {
+            'tipo_nodo': r['tipo_nodo'],
+            'mediciones': r['measurements'],
+            'alertas': r['alerts'],
+        } for r in results
+    }
     all_alerts=[dict(a,device_id=r['device_id']) for r in results for a in r['alerts']]
     llm_message=ollama_explanation(all_alerts,contextual)
     fallback=' '.join(f"{r['device_id']}: {r['farmer_message']}" for r in results)
