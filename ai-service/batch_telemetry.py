@@ -3,7 +3,7 @@ No convierte TDS/EC ni ADC en humedad de suelo. No controla actuadores.
 """
 import math
 from datetime import datetime, timezone
-from engine import evaluate, fallback_message, ollama_explanation
+from engine import LIMITS, evaluate, fallback_message, ollama_explanation
 
 NODE_FIELDS = (
     ('payload_baliza_climatica', 'telemetria', {'temp_ambiente_promedio_c':'temperature_c','humedad_relativa_promedio_pct':'humidity_rh'}),
@@ -100,9 +100,8 @@ def analyze_batch(document):
         normalized={}
         for src,dst in field_map.items():
             if src in telemetry:
-                normalized[dst]=_number(telemetry[src],f'{field}.{src}',
-                    0 if dst in ('humidity_rh','soil_moisture_pct') else -10,
-                    100 if dst in ('humidity_rh','soil_moisture_pct') else 60 if dst=='soil_temperature_c' else 50)
+                lo,hi=LIMITS[dst]
+                normalized[dst]=_number(telemetry[src],f'{field}.{src}',lo,hi)
         alerts=evaluate(normalized)+_extra_alerts(node,telemetry,state)
         level=('high' if any(a['severity']=='high' for a in alerts)
             else 'medium' if any(a['severity']=='medium' for a in alerts)

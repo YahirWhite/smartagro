@@ -73,9 +73,10 @@ def ollama_explanation(alerts,measurements):
 def analyze(payload):
     measurements=validate(payload)
     alerts=evaluate(measurements)
-    message=ollama_explanation(alerts,measurements) or fallback_message(alerts,measurements)
+    llm_message=ollama_explanation(alerts,measurements)
+    message=llm_message or fallback_message(alerts,measurements)
     return {'parcel_id':payload['parcel_id'],'device_id':payload['device_id'],
         'analyzed_at':datetime.now(timezone.utc).isoformat(), 'measurements':measurements,
         'alerts':alerts,'level':('high' if any(a['severity']=='high' for a in alerts) else 'medium' if any(a['severity']=='medium' for a in alerts) else 'low' if alerts else 'ok'),
-        'farmer_message':message,'model_used':bool(os.getenv('USE_OLLAMA','false').lower()=='true' and message != fallback_message(alerts,measurements)),
+        'farmer_message':message,'model_used':llm_message is not None,
         'disclaimer':'Umbrales ilustrativos; requieren calibración por sensor, suelo, cultivo y etapa fenológica.'}
