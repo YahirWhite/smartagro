@@ -10,10 +10,10 @@ def analyze_leaf_polygons(image, polygons):
     overlay = image.copy()
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     # Heuristic discoloration, not a biological classification.
-    # HSV H in OpenCV: yellowish 17..36, brownish 4..22.
+    # HSV H in OpenCV: brownish 4..21 (dark/medium V), yellowish 17..36 excluding brown.
     hue, sat, val = cv2.split(hsv)
-    yellow = (hue >= 17) & (hue <= 36) & (sat >= 45) & (val >= 90)
     brown = (hue >= 4) & (hue < 22) & (sat >= 40) & (val >= 30) & (val < 180)
+    yellow = (hue >= 17) & (hue <= 36) & (sat >= 45) & (val >= 90) & ~brown
     records = []
     if not isinstance(polygons, list) or len(polygons) > 100:
         raise ValueError("leaf_polygons debe ser una lista de hasta 100 regiones")

@@ -1,19 +1,28 @@
 """Development HTTP API. Run locally: uvicorn api:app --host 127.0.0.1 --port 8770"""
 from __future__ import annotations
 import base64
+import hmac
+import os
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from processor import MAX_PIXELS, analyze_image
 
 app = FastAPI(title="AgroVision AI", version="0.2.0")
 MAX_UPLOAD = 30 * 1024 * 1024
 
+
+def require_api_key(x_agro_key: str = Header(default="", alias="X-Agro-Key")) -> None:
+    expected = os.getenv("AGRO_API_KEY", "")
+    if not expected or not hmac.compare_digest(x_agro_key, expected):
+        raise HTTPException(401, "No autorizado")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "agrovision-ai", "version": "0.2.0"}
 
-@app.post("/v1/vision/analyze")
+@app.post("/v1/vision/analyze", dependencies=[Depends(require_api_key)])
 async def analyze(file: UploadFile = File(...), roi: str | None = Form(None), include_images: bool = Form(False)):
     if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(415, "Sube JPG, PNG o WEBP")
@@ -38,7 +47,7 @@ async def analyze(file: UploadFile = File(...), roi: str | None = Form(None), in
     return report
 
 
-@app.post("/v1/vision/analyze-batch")
+@app.post("/v1/vision/analyze-batch", dependencies=[Depends(require_api_key)])
 async def analyze_batch(files: list[UploadFile] = File(...)):
     """Analyze up to 20 images in one HTTP request (no diagnosis or persistence)."""
     if not 1 <= len(files) <= 20:
@@ -56,11 +65,15 @@ async def analyze_batch(files: list[UploadFile] = File(...)):
         if len(data) > MAX_UPLOAD:
             results.append({"filename": file.filename, "status": "error", "error": "Imagen supera 30 MB"})
             continue
-        frame = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if frame is None or frame.shape[0] * frame.shape[1] > MAX_PIXELS:
-            results.append({"filename": file.filename, "status": "error", "error": "Imagen invalida o supera 25 MP"})
+        try:
+            frame = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if frame is None or frame.shape[0] * frame.shape[1] > MAX_PIXELS:
+                results.append({"filename": file.filename, "status": "error", "error": "Imagen invalida o supera 25 MP"})
+                continue
+            report, _ = analyze_image(frame)
+        except (ValueError, cv2.error) as exc:
+            results.append({"filename": file.filename, "status": "error", "error": str(exc)})
             continue
-        report, _ = analyze_image(frame)
         results.append({"filename": file.filename, "status": "ok", "report": report})
     return {"project": "AgroVision AI", "version": "0.2.0", "files_total": len(files),
             "diagnosis": "no_concluyente", "results": results,

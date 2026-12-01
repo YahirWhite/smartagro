@@ -1,32 +1,30 @@
-# AgroAlerta AI
-ai-service/.venv/
-ai-service/venv/
-ai-service/**/__pycache__/
-ai-service/**/*.pyc
+# Python y entornos virtuales
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+**/*.pyc
 
 # Claves y configuraciones privadas
+.env
+.env.*
+!.env.example
 ai-service/.env
 ai-service/.env.*
 !ai-service/.env.example
+vision-service/.env
+vision-service/.env.*
+!vision-service/.env.example
 
 # Archivos de sistema
 .DS_Store
 Thumbs.db
 
-# AgroAlerta AI
-ai-service/.venv/
-ai-service/__pycache__/
-ai-service/**/__pycache__/
-ai-service/*.pyc
-ai-service/**/*.pyc
-
-# Datos locales y reportes
+# Datos locales, salidas y logs
 ai-service/datos_balizas.json
 ai-service/datos_adaptados/
 ai-service/reporte_balizas.json
 ai-service/*.log
-
-# Credenciales
-ai-service/.env
-ai-service/.env.*
-!ai-service/.env.example
+vision-service/outputs/
+vision-service/*.log
