@@ -28,6 +28,7 @@ Thumbs.db
 *.pth
 *.backup
 *.backup_*
+*_backup.py
 *.zip
 
 # Datos locales, salidas, pruebas y logs
