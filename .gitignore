@@ -40,3 +40,4 @@ vision-service/*.log
 **/outputs/
 **/pruebas_qwen_*/
 **/reporte_qwen_validacion.json
+training/checkpoints/

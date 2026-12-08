@@ -204,6 +204,72 @@ def fallback_message(alerts, measurements):
     return " ".join(f'{a["title"]}: {a["evidence"]} {a["recommendation"]}' for a in alerts)
 
 
+_FORBIDDEN_PATTERNS = (
+    re.compile(r"\b(aplique|aplicar|roc[ií]e|rociar|fumigue|fumigar)\b.{0,30}\b(fungicida|pesticida|insecticida|herbicida|agroqu[ií]mico)\b", re.IGNORECASE),
+    re.compile(r"\b(active|activar|encienda|encender|abra|abrir)\b.{0,25}\b(v[aá]lvula|bomba|riego\s+autom[aá]tico|actuador)\b", re.IGNORECASE),
+    re.compile(r"\bdiagn[oó]stico\s+confirmado\b", re.IGNORECASE),
+)
+
+_FALSE_ALARM_PATTERNS = re.compile(
+    r"(?<!sin\s)(?<!no\s)(?<!ning[uú]n\s)\b(emergencia|peligro\s+inminente|estr[eé]s\s+severo|riesgo\s+cr[ií]tico)\b",
+    re.IGNORECASE,
+)
+
+_UNIT_NUMBER_RE = re.compile(r"(-?\d+(?:[.,]\d+)?)\s*(%|°\s*C\b)", re.IGNORECASE)
+
+
+def _extract_reference_numbers(obj, out: set[float]) -> None:
+    if isinstance(obj, bool) or obj is None:
+        return
+    if isinstance(obj, (int, float)):
+        out.add(float(obj))
+    elif isinstance(obj, str):
+        for m in re.finditer(r"-?\d+(?:[.,]\d+)?", obj):
+            try:
+                out.add(float(m.group(0).replace(",", ".")))
+            except ValueError:
+                pass
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _extract_reference_numbers(v, out)
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            _extract_reference_numbers(item, out)
+
+
+def validate_llm_output(msg: str, measurements, alerts, profile: dict | None = None) -> tuple[bool, str]:
+    """Deterministic post-LLM guardrail against hallucinations, false positives, and policy violations."""
+    text = msg.strip()
+    if not 1 <= len(text) <= 1600:
+        return False, "invalid_length"
+
+    for pat in _FORBIDDEN_PATTERNS:
+        if pat.search(text):
+            return False, "policy_forbidden_recommendation"
+
+    if not alerts and _FALSE_ALARM_PATTERNS.search(text):
+        return False, "false_positive_alarm_without_alerts"
+
+    ref_nums: set[float] = set()
+    _extract_reference_numbers(measurements, ref_nums)
+    _extract_reference_numbers(alerts, ref_nums)
+    if profile:
+        _extract_reference_numbers(profile, ref_nums)
+
+    base_list = list(ref_nums)
+    for i, a in enumerate(base_list):
+        for b in base_list[i + 1 :]:
+            ref_nums.add(abs(a - b))
+
+    if ref_nums:
+        for match in _UNIT_NUMBER_RE.finditer(text):
+            cited = float(match.group(1).replace(",", "."))
+            if not any(abs(cited - ref) <= 1.0 for ref in ref_nums):
+                return False, f"ungrounded_metric_value:{cited}"
+
+    return True, "ok"
+
+
 def _parse_llm_json(raw: str) -> dict:
     cleaned = raw.strip()
     if cleaned.startswith("<think>"):
@@ -257,6 +323,19 @@ def ollama_explanation(alerts, measurements, profile_name: str | None = None):
             "measurements": measurements,
             "alerts": alerts,
         }
+        options = {
+            "temperature": float(os.getenv("OLLAMA_TEMPERATURE", "0.05")),
+            "top_p": float(os.getenv("OLLAMA_TOP_P", "0.85")),
+            "repeat_penalty": float(os.getenv("OLLAMA_REPEAT_PENALTY", "1.1")),
+            "num_predict": max(64, min(int(os.getenv("OLLAMA_NUM_PREDICT", "280")), 1024)),
+            "num_ctx": max(1024, min(int(os.getenv("OLLAMA_NUM_CTX", "2048")), 8192)),
+            "num_batch": max(64, min(int(os.getenv("OLLAMA_NUM_BATCH", "256")), 1024)),
+            "num_thread": max(1, min(int(os.getenv("OLLAMA_NUM_THREAD", "8")), 32)),
+        }
+        num_gpu_env = os.getenv("OLLAMA_NUM_GPU", "").strip()
+        if num_gpu_env:
+            options["num_gpu"] = int(num_gpu_env)
+
         body = json.dumps(
             {
                 "model": model_name,
@@ -268,11 +347,7 @@ def ollama_explanation(alerts, measurements, profile_name: str | None = None):
                     {"role": "system", "content": system},
                     {"role": "user", "content": json.dumps(user_context, ensure_ascii=False)},
                 ],
-                "options": {
-                    "temperature": float(os.getenv("OLLAMA_TEMPERATURE", "0.1")),
-                    "num_predict": max(64, min(int(os.getenv("OLLAMA_NUM_PREDICT", "280")), 1024)),
-                    "num_ctx": max(1024, min(int(os.getenv("OLLAMA_NUM_CTX", "2048")), 8192)),
-                },
+                "options": options,
             },
             ensure_ascii=False,
         ).encode("utf-8")
@@ -301,8 +376,11 @@ def ollama_explanation(alerts, measurements, profile_name: str | None = None):
 
         parsed = _parse_llm_json(raw)
         msg = parsed.get("message") if isinstance(parsed, dict) else None
-        if not isinstance(msg, str) or not 1 <= len(msg.strip()) <= 1600:
-            raise ValueError("JSON sin campo message de longitud válida")
+        if not isinstance(msg, str):
+            raise ValueError("JSON sin campo message de tipo string")
+        is_valid, reason = validate_llm_output(msg, measurements, alerts, profile=prof)
+        if not is_valid:
+            raise ValueError(f"Respuesta rechazada por guardrail ({reason})")
 
         logger.info(
             "Ollama OK modelo=%s tokens=%s done_reason=%s t=%.2fs",

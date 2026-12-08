@@ -8,7 +8,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
-from engine import analyze, ollama_explanation
+from engine import analyze, ollama_explanation, validate_llm_output
 from server import Handler, _RATE_BUCKETS
 
 
@@ -97,6 +97,25 @@ class TestOllamaMocks(unittest.TestCase):
             res_demo = analyze(payload_demo)
         self.assertEqual(res_tomate["alerts"][0]["code"], "AIR_HOT")
         self.assertEqual(res_demo["alerts"], [])
+
+    def test_guardrail_rejects_hallucinated_numbers_and_forbidden_actions(self):
+        meas = {"soil_moisture_pct": 18.0, "temperature_c": 32.0}
+        alerts = [{"code": "SOIL_DRY", "value": 18.0, "threshold": "<25 %"}]
+
+        ok1, r1 = validate_llm_output("La humedad reportada es 18% con 32°C; verificar sonda en campo.", meas, alerts)
+        self.assertTrue(ok1, r1)
+
+        ok2, r2 = validate_llm_output("La humedad cayó a 4% y el aire subió a 47°C.", meas, alerts)
+        self.assertFalse(ok2)
+        self.assertIn("ungrounded_metric_value", r2)
+
+        ok3, r3 = validate_llm_output("Aplique fungicida sistémico en toda la parcela.", meas, alerts)
+        self.assertFalse(ok3)
+        self.assertEqual(r3, "policy_forbidden_recommendation")
+
+        ok4, r4 = validate_llm_output("Existe riesgo crítico y emergencia hídrica.", {"soil_moisture_pct": 55.0}, [])
+        self.assertFalse(ok4)
+        self.assertEqual(r4, "false_positive_alarm_without_alerts")
 
 
 class TestServerHTTP(unittest.TestCase):

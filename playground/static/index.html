@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgroAlerta · Consola Edge de Validación (v1.1)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Barra superior translúcida (spec p.2: blur solo en navegación/controles; datos críticos en fondos sólidos) -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">AA</div>
+        <div>
+          <div class="brand-title">AgroAlerta <span class="spec-pill">Arquitectura v1.1 · Edge Lab</span></div>
+          <div class="brand-sub">Cultivo piloto: <strong>Maíz (Zea mays L.)</strong> · Sin control de actuadores</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Módulos AgroAlerta">
+        <button class="nav-tab active" data-tab="inicio" role="tab">Inicio &amp; Mapa</button>
+        <button class="nav-tab" data-tab="sensores" role="tab">Sensores &amp; Qwen AI</button>
+        <button class="nav-tab" data-tab="aereo" role="tab">Aéreo (VARI &amp; SAM 2.1)</button>
+        <button class="nav-tab" data-tab="tareas" role="tab">Tareas &amp; Config (<span id="taskCountBadge">0</span>)</button>
+      </nav>
+
+      <div class="status-strip">
+        <span class="status-chip" id="chipAi" title="Servicio AgroAlerta AI (:8765)">
+          <span class="dot"></span> Agricultor AI
+        </span>
+        <span class="status-chip" id="chipOllama" title="Modelo local Ollama">
+          <span class="dot"></span> Qwen 3.5 4B
+        </span>
+        <span class="status-chip" id="chipVision" title="Servicio AgroVision AI (:8770)">
+          <span class="dot"></span> AgroVision
+        </span>
+        <button class="btn btn-ghost btn-sm" id="btnRefreshStatus" title="Verificar servicios Edge">↻</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1: INICIO & MAPA ==================== -->
+    <section id="tab-inicio" class="tab-panel active">
+      <div class="kpi-grid">
+        <div class="card solid-card">
+          <div class="kpi-label">Estado Subsistema Agro-AI</div>
+          <div class="kpi-value" id="kpiEdgeState">Verificando…</div>
+          <div class="kpi-meta mono" id="kpiEdgeMeta">127.0.0.1:8765 · 127.0.0.1:8770</div>
+        </div>
+        <div class="card solid-card">
+          <div class="kpi-label">Nivel de Alerta Activo</div>
+          <div class="kpi-value"><span class="badge badge-neutral" id="kpiAlertLevel">SIN DATOS</span></div>
+          <div class="kpi-meta" id="kpiAlertMeta">Ejecuta una lectura en Sensores</div>
+        </div>
+        <div class="card solid-card">
+          <div class="kpi-label">Índice VARI (Última Captura)</div>
+          <div class="kpi-value mono" id="kpiVariValue">—</div>
+          <div class="kpi-meta" id="kpiVariMeta">Único índice RGB activo (sin NDVI/NDRE)</div>
+        </div>
+        <div class="card solid-card">
+          <div class="kpi-label">Calidad &amp; Latencia Qwen</div>
+          <div class="kpi-value mono" id="kpiLatency">—</div>
+          <div class="kpi-meta" id="kpiFallbackRate">Peticiones: 0 · Fallback: 0%</div>
+        </div>
+      </div>
+
+      <div class="grid-2col">
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Mapa de Parcela Piloto &amp; Nodos IoT (EPSG:4326)</h2>
+              <p class="muted">Leaflet GIS · Parcela Maíz V4-VT, balizas de campo y punto de contacto dron</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="btnQuickRunDemo">▶ Simular Lote Piloto</button>
+          </div>
+          <div id="parcelMap" class="map-box"></div>
+          <div class="policy-banner">
+            <strong>Política de decisiones (v1.1):</strong> AgroAlerta monitorea, alerta y propone tareas verificables; <strong>no controla válvulas, bombas ni activa riego autónomo</strong>.
+          </div>
+        </div>
+
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Resumen para el Agricultor (Vista APK)</h2>
+              <p class="muted">Contrato mínimo de respuesta agrícola: texto breve, evidencia e incertidumbre</p>
+            </div>
+            <span class="badge badge-neutral" id="homeModelBadge">En espera</span>
+          </div>
+          <div id="homeSummaryBox" class="empty-state">
+            Pulsa <strong>“▶ Simular Lote Piloto”</strong> o ve a la pestaña <strong>Sensores &amp; Qwen AI</strong> para evaluar las balizas del cultivo de maíz.
+          </div>
+
+          <h3 class="section-sub">Bandeja de Alertas Recientes</h3>
+          <div id="homeAlertsList" class="stack-list">
+            <div class="muted-small">Sin alertas evaluadas en esta sesión.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SENSORES & QWEN AI ==================== -->
+    <section id="tab-sensores" class="tab-panel">
+      <div class="grid-2col">
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Ingesta y Evaluación de Telemetría</h2>
+              <p class="muted">Validación determinista + interpretación contextual con Qwen 3.5 4B local</p>
+            </div>
+            <div class="segmented">
+              <button class="seg-btn active" id="modeBatchBtn">Lote 3 Nodos</button>
+              <button class="seg-btn" id="modeSingleBtn">Nodo Individual</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="cropProfileSelect">Perfil Agronómico (`crop_profile`)</label>
+            <select id="cropProfileSelect" class="input">
+              <option value="maiz_vegetativo" selected>Maíz (etapa vegetativa V4-VT) — Cultivo Piloto</option>
+              <option value="demo">Demo (umbrales generales)</option>
+              <option value="tomate_floracion">Tomate (floración y cuajado)</option>
+              <option value="cafe_sombra">Café bajo sombra</option>
+              <option value="papa_tuberizacion">Papa (tuberización)</option>
+            </select>
+            <div class="field-hint" id="profileDescHint">Cultivo piloto oficial (Zea mays L.): sensible a déficit hídrico y calor &gt;34 °C.</div>
+          </div>
+
+          <!-- Modo Lote 3 Nodos -->
+          <div id="panelBatchTelemetry">
+            <div class="toolbar-row">
+              <button class="btn btn-secondary btn-sm" id="btnLoadExampleJson">Cargar Ejemplo (3 Nodos)</button>
+              <button class="btn btn-secondary btn-sm" id="btnLoadLocalJson">Cargar datos_balizas.json</button>
+              <label class="btn btn-ghost btn-sm file-btn">
+                Subir .json <input type="file" id="uploadTelemetryFile" accept=".json,application/json" hidden />
+              </label>
+            </div>
+            <textarea id="batchJsonEditor" class="code-editor mono" rows="14" spellcheck="false"></textarea>
+            <button class="btn btn-primary btn-block" id="btnRunBatchAi">Evaluar Lote de Balizas con AgroAlerta AI</button>
+          </div>
+
+          <!-- Modo Nodo Individual -->
+          <div id="panelSingleTelemetry" class="hidden">
+            <div class="grid-2col-tight">
+              <div class="form-row">
+                <label>Parcela ID</label>
+                <input type="text" id="singleParcelId" class="input mono" value="parcela_maiz_01" />
+              </div>
+              <div class="form-row">
+                <label>Dispositivo ID</label>
+                <input type="text" id="singleDeviceId" class="input mono" value="baliza_suelo_01" />
+              </div>
+            </div>
+
+            <div class="toolbar-row">
+              <span class="muted-small">Escenarios rápidos:</span>
+              <button class="btn btn-ghost btn-xs" data-preset="normal">Óptimo</button>
+              <button class="btn btn-ghost btn-xs" data-preset="drought">Sequía + Calor</button>
+              <button class="btn btn-ghost btn-xs" data-preset="wet">Exceso Humedad</button>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-head"><span>Humedad de suelo (`soil_moisture_pct`)</span><strong class="mono"><span id="valSoilM">22</span> %</strong></div>
+              <input type="range" id="rngSoilM" min="0" max="100" step="0.5" value="22" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><span>Temperatura aire (`temperature_c`)</span><strong class="mono"><span id="valTempA">31.5</span> °C</strong></div>
+              <input type="range" id="rngTempA" min="-5" max="48" step="0.5" value="31.5" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><span>Humedad relativa (`humidity_rh`)</span><strong class="mono"><span id="valHumR">68</span> % HR</strong></div>
+              <input type="range" id="rngHumR" min="0" max="100" step="1" value="68" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><span>Temperatura suelo (`soil_temperature_c`)</span><strong class="mono"><span id="valSoilT">24</span> °C</strong></div>
+              <input type="range" id="rngSoilT" min="0" max="55" step="0.5" value="24" />
+            </div>
+
+            <button class="btn btn-primary btn-block" id="btnRunSingleAi">Analizar Lectura Individual (`/v1/analyze`)</button>
+          </div>
+        </div>
+
+        <!-- Resultado Telemetría -->
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Contrato de Respuesta Agrícola</h2>
+              <p class="muted">Evidencia por sensor, explicación IA/fallback y propuesta de tarea humana</p>
+            </div>
+            <div class="row-gap">
+              <span class="badge badge-neutral" id="aiResultLevel">—</span>
+              <span class="badge badge-neutral mono" id="aiResultModel">—</span>
+            </div>
+          </div>
+
+          <div id="aiLoadingBar" class="loading-banner hidden">
+            Consultando reglas deterministas y Qwen 3.5 4B local (puede tardar 10–75 s si el modelo carga en frío)…
+          </div>
+
+          <div id="aiResultContainer" class="empty-state">
+            Ejecuta un análisis de lote o de nodo individual para inspeccionar alertas, tiempos de respuesta y mensaje al agricultor.
+          </div>
+
+          <details class="tech-details">
+            <summary class="mono">Inspeccionar JSON técnico completo</summary>
+            <pre id="aiRawJson" class="raw-pre mono">{}</pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: AÉREO (VARI & SAM 2.1) ==================== -->
+    <section id="tab-aereo" class="tab-panel">
+      <div class="grid-2col">
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Inspección Aérea &amp; Foliar RGB</h2>
+              <p class="muted">Dibuja directamente con el mouse sobre la imagen para definir ROI o cajas de plantas</p>
+            </div>
+            <div class="segmented">
+              <button class="seg-btn active" id="visModeVariBtn">VARI + Hojas RGB</button>
+              <button class="seg-btn" id="visModeSamBtn">SAM 2.1 (Plantas)</button>
+            </div>
+          </div>
+
+          <div class="toolbar-row">
+            <label class="btn btn-secondary btn-sm file-btn">
+              📷 Seleccionar Imagen RGB <input type="file" id="visionFileInput" accept="image/jpeg,image/png,image/webp" hidden />
+            </label>
+            <button class="btn btn-ghost btn-sm" id="btnSyntheticImg">Generar Imagen de Prueba</button>
+            <button class="btn btn-ghost btn-sm" id="btnClearBoxes">Limpiar Cajas</button>
+          </div>
+
+          <div id="visionModeHint" class="field-hint">
+            <strong>Modo VARI (`/v1/vision/analyze`):</strong> Opcionalmente arrastra el mouse sobre la imagen para delimitar el rectángulo ROI de la parcela (si no dibujas nada, analiza el 100% de la foto).
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="visionCanvas" width="640" height="400"></canvas>
+          </div>
+
+          <div id="samControlsPanel" class="hidden">
+            <div class="grid-2col-tight">
+              <div class="form-row">
+                <label>Resolución de inferencia SAM (`imgsz`)</label>
+                <select id="samImgsz" class="input mono">
+                  <option value="512">512 px (Rápido)</option>
+                  <option value="768" selected>768 px (Balanceado)</option>
+                  <option value="1024">1024 px (Detalle alto)</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label>Cajas de plantas (`1..12`)</label>
+                <div id="samBoxList" class="chip-list mono">Sin cajas dibujadas</div>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-primary btn-block" id="btnRunVision">Ejecutar Análisis Visual en AgroVision AI</button>
+        </div>
+
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Resultados Colorimétricos y Capas</h2>
+              <p class="muted">VARI = (G − R) / (G + R − B) · Propuestas sujetas a confirmación humana</p>
+            </div>
+            <span class="badge badge-warn" id="visDiagBadge">no_concluyente</span>
+          </div>
+
+          <div id="visionLoadingBar" class="loading-banner hidden">
+            Procesando imagen en AgroVision AI (`127.0.0.1:8770`)…
+          </div>
+
+          <div id="visionLayerTabs" class="toolbar-row hidden"></div>
+          <div id="visionPreviewWrap" class="preview-wrap hidden">
+            <img id="visionLayerImg" alt="Capa procesada por AgroVision" />
+          </div>
+
+          <div id="visionResultContainer" class="empty-state">
+            Carga una fotografía RGB (o genera una imagen sintética de prueba), dibuja regiones si lo deseas y pulsa <strong>Ejecutar Análisis Visual</strong>.
+          </div>
+
+          <details class="tech-details">
+            <summary class="mono">Inspeccionar JSON técnico de AgroVision</summary>
+            <pre id="visionRawJson" class="raw-pre mono">{}</pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: TAREAS & CONFIGURACIÓN ==================== -->
+    <section id="tab-tareas" class="tab-panel">
+      <div class="grid-2col">
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Cola Local de Tareas de Campo (Simulador APK / SQLite)</h2>
+              <p class="muted">Tareas textuales con ubicación, estado y UUID de cliente para idempotencia con Laravel 13</p>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-secondary btn-sm" id="btnExportTasks">Exportar JSON</button>
+              <button class="btn btn-ghost btn-sm" id="btnClearTasks">Vaciar</button>
+            </div>
+          </div>
+
+          <form id="manualTaskForm" class="task-form">
+            <input type="text" id="taskTitleInput" class="input" placeholder="Ej. Verificar físicamente sonda en dron_sonda_01 (18.2%)" required />
+            <div class="grid-2col-tight">
+              <input type="text" id="taskLocationInput" class="input mono" placeholder="Ubicación / Parcela (ej. parcela_maiz_01)" value="parcela_maiz_01" required />
+              <select id="taskPriorityInput" class="input">
+                <option value="alta">Prioridad Alta</option>
+                <option value="media" selected>Prioridad Media</option>
+                <option value="baja">Prioridad Baja</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">+ Registrar Tarea con UUID</button>
+          </form>
+
+          <div id="tasksListContainer" class="stack-list"></div>
+        </div>
+
+        <div class="card solid-card">
+          <div class="card-header">
+            <div>
+              <h2>Configuración de Conexión Edge &amp; Seguridad</h2>
+              <p class="muted">Credenciales locales para pruebas pre-producción (no se persisten en texto plano fuera de sesión)</p>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="apiKeyInput">Clave `X-Agro-Key` (opcional si el servidor ya tiene `AGRO_API_KEY`)</label>
+            <input type="password" id="apiKeyInput" class="input mono" placeholder="Usa la clave configurada en AGRO_API_KEY del servidor" />
+            <div class="field-hint">El proxy FastAPI (`:8780`) inyecta `X-Agro-Key` hacia `:8765` y `:8770` sin exponer los microservicios fuera de `127.0.0.1`.</div>
+          </div>
+
+          <div class="arch-box">
+            <h3>Alineación con Paper de Arquitectura v1.1</h3>
+            <ul class="clean-list">
+              <li><strong>IA / Visión:</strong> Python 3.11+ · FastAPI · Ollama local (`qwen3.5:4b`) · SAM 2.1.</li>
+              <li><strong>Índice visual:</strong> Exclusivamente `VARI = (G - R) / (G + R - B)` sobre RGB.</li>
+              <li><strong>Seguridad:</strong> Autenticación `X-Agro-Key` con `hmac.compare_digest`, límite de carga y rate-limiting.</li>
+              <li><strong>Documentación OpenAPI del Playground:</strong> disponible en <a href="/docs" target="_blank" class="mono">/docs</a>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
