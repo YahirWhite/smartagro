@@ -3,7 +3,7 @@ No convierte TDS/EC ni ADC en humedad de suelo. No controla actuadores.
 """
 import math
 from datetime import datetime, timezone
-from engine import evaluate, fallback_message, ollama_explanation
+from engine import evaluate, fallback_message, ollama_explanation, resolve_profile
 
 NODE_FIELDS = (
     ('payload_baliza_climatica', 'telemetria', {'temp_ambiente_promedio_c':'temperature_c','humedad_relativa_promedio_pct':'humidity_rh'}),
@@ -90,6 +90,9 @@ def analyze_batch(document):
         raise ValueError('version_esquema no soportada; se espera 1.0.0')
     if document.get('proyecto') != 'AgroAlerta':
         raise ValueError('proyecto inválido; se espera AgroAlerta')
+    if 'crop_profile' in document and document['crop_profile'] is not None and not isinstance(document['crop_profile'], str):
+        raise ValueError('crop_profile debe ser texto')
+    prof_key, _ = resolve_profile(document.get('crop_profile'))
 
     results=[]
     for field,telemetry_field,field_map in NODE_FIELDS:
@@ -103,7 +106,7 @@ def analyze_batch(document):
                 normalized[dst]=_number(telemetry[src],f'{field}.{src}',
                     0 if dst in ('humidity_rh','soil_moisture_pct') else -10,
                     100 if dst in ('humidity_rh','soil_moisture_pct') else 60 if dst=='soil_temperature_c' else 50)
-        alerts=evaluate(normalized)+_extra_alerts(node,telemetry,state)
+        alerts=evaluate(normalized, profile_name=prof_key)+_extra_alerts(node,telemetry,state)
         level=('high' if any(a['severity']=='high' for a in alerts)
             else 'medium' if any(a['severity']=='medium' for a in alerts)
             else 'low' if alerts else 'ok')
@@ -133,9 +136,10 @@ def analyze_batch(document):
         } for r in results
     }
     all_alerts=[dict(a,device_id=r['device_id']) for r in results for a in r['alerts']]
-    llm_message=ollama_explanation(all_alerts,contextual)
+    llm_message=ollama_explanation(all_alerts,contextual,profile_name=prof_key)
     fallback=' '.join(f"{r['device_id']}: {r['farmer_message']}" for r in results)
     return {'proyecto':'AgroAlerta', 'version_esquema':'1.0.0',
+        'crop_profile':prof_key,
         'analyzed_at':datetime.now(timezone.utc).isoformat(),
         'node_count':len(results),'nodes':results,
         'alerts_total':len(all_alerts),

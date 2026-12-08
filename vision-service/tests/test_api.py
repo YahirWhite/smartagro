@@ -20,6 +20,7 @@ def make_png_bytes(width=40, height=40):
 
 class TestVisionAPI(unittest.TestCase):
     def setUp(self):
+        api._RATE_BUCKETS.clear()
         self.client = TestClient(api_instances.app)
         self.png = make_png_bytes()
 
@@ -67,12 +68,23 @@ class TestVisionAPI(unittest.TestCase):
         self.assertEqual(body["assessment"]["diagnosis"], "no_concluyente")
         self.assertIn("automatic_leaf_review", body)
 
+    def test_plant_instances_requires_api_key(self):
+        with patch.dict(os.environ, {"AGRO_API_KEY": "test-secret"}, clear=False):
+            res = self.client.post(
+                "/v1/vision/plant-instances",
+                files={"file": ("leaf.png", self.png, "image/png")},
+                data={"plants_json": '{"plants": [{"plant_id": "p1", "bbox_xyxy": [0, 0, 30, 30]}]}'},
+            )
+        self.assertEqual(res.status_code, 401)
+
     def test_plant_instances_invalid_plants_json(self):
-        res = self.client.post(
-            "/v1/vision/plant-instances",
-            files={"file": ("leaf.png", self.png, "image/png")},
-            data={"plants_json": '{"plants": []}'},
-        )
+        with patch.dict(os.environ, {"AGRO_API_KEY": "test-secret"}, clear=False):
+            res = self.client.post(
+                "/v1/vision/plant-instances",
+                headers={"X-Agro-Key": "test-secret"},
+                files={"file": ("leaf.png", self.png, "image/png")},
+                data={"plants_json": '{"plants": []}'},
+            )
         self.assertEqual(res.status_code, 422)
 
     def test_analyze_batch_rejects_too_many_files(self):
@@ -112,16 +124,18 @@ class TestVisionAPI(unittest.TestCase):
                 "plants": [{"plant_id": "p1", "candidate_count": 1, "leaves": [{"mask_file": "m.png"}]}],
             }
 
-        with patch.object(api_instances, "get_model", return_value=object()):
-            with patch.object(api_instances, "analyze", side_effect=fake_analyze):
-                res = self.client.post(
-                    "/v1/vision/plant-instances",
-                    files={"file": ("leaf.png", self.png, "image/png")},
-                    data={
-                        "plants_json": '{"plants": [{"plant_id": "p1", "bbox_xyxy": [0, 0, 30, 30]}]}',
-                        "include_overlay": "true",
-                    },
-                )
+        with patch.dict(os.environ, {"AGRO_API_KEY": "test-secret"}, clear=False):
+            with patch.object(api_instances, "get_model", return_value=object()):
+                with patch.object(api_instances, "analyze", side_effect=fake_analyze):
+                    res = self.client.post(
+                        "/v1/vision/plant-instances",
+                        headers={"X-Agro-Key": "test-secret"},
+                        files={"file": ("leaf.png", self.png, "image/png")},
+                        data={
+                            "plants_json": '{"plants": [{"plant_id": "p1", "bbox_xyxy": [0, 0, 30, 30]}]}',
+                            "include_overlay": "true",
+                        },
+                    )
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertEqual(body["diagnosis"], "no_concluyente")
@@ -129,13 +143,22 @@ class TestVisionAPI(unittest.TestCase):
         self.assertIn("overlay_base64_jpeg", body)
 
     def test_plant_instances_returns_503_on_model_error(self):
-        with patch.object(api_instances, "get_model", side_effect=RuntimeError("SAM unavailable")):
-            res = self.client.post(
-                "/v1/vision/plant-instances",
-                files={"file": ("leaf.png", self.png, "image/png")},
-                data={"plants_json": '{"plants": [{"plant_id": "p1", "bbox_xyxy": [0, 0, 30, 30]}]}'},
-            )
+        with patch.dict(os.environ, {"AGRO_API_KEY": "test-secret"}, clear=False):
+            with patch.object(api_instances, "get_model", side_effect=RuntimeError("SAM unavailable")):
+                res = self.client.post(
+                    "/v1/vision/plant-instances",
+                    headers={"X-Agro-Key": "test-secret"},
+                    files={"file": ("leaf.png", self.png, "image/png")},
+                    data={"plants_json": '{"plants": [{"plant_id": "p1", "bbox_xyxy": [0, 0, 30, 30]}]}'},
+                )
         self.assertEqual(res.status_code, 503)
+
+    def test_rate_limit_returns_429(self):
+        with patch.dict(os.environ, {"AGRO_API_KEY": "test-secret", "AGRO_RATE_LIMIT_PER_MIN": "2"}, clear=False):
+            r1 = self.client.post("/v1/vision/analyze", headers={"X-Agro-Key": "test-secret"}, files={"file": ("a.png", self.png, "image/png")})
+            r2 = self.client.post("/v1/vision/analyze", headers={"X-Agro-Key": "test-secret"}, files={"file": ("b.png", self.png, "image/png")})
+            r3 = self.client.post("/v1/vision/analyze", headers={"X-Agro-Key": "test-secret"}, files={"file": ("c.png", self.png, "image/png")})
+        self.assertEqual((r1.status_code, r2.status_code, r3.status_code), (200, 200, 429))
 
 
 if __name__ == "__main__":

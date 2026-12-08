@@ -67,6 +67,8 @@ def execute(args):
     if args.image and args.plants:
         if not checks.get('vision_api'):
             errors.append('Segmentacion omitida: API vision no disponible')
+        elif not args.api_key:
+            errors.append('Falta AGRO_API_KEY para invocar Vision')
         else:
             image=Path(args.image); plants=Path(args.plants)
             if image.stat().st_size>30*1024*1024: raise ValueError('Imagen superior a 30 MB')
@@ -77,7 +79,8 @@ def execute(args):
             if not mime: raise ValueError('Formato de imagen no permitido')
             body,content_type=multipart({'plants_json':json.dumps(obj,ensure_ascii=False),'include_overlay':'true','imgsz':str(args.imgsz)},
                           [('file',image.name,mime,image.read_bytes())])
-            status,payload=request_json(basev+'/v1/vision/plant-instances','POST',body,{'Content-Type':content_type},args.timeout)
+            status,payload=request_json(basev+'/v1/vision/plant-instances','POST',body,
+                          {'Content-Type':content_type,'X-Agro-Key':args.api_key},args.timeout)
             if status==200:
                 vision=payload; checks['vision_inference']=True
             else:

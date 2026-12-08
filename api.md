@@ -17,6 +17,12 @@ Documentación unificada de los microservicios locales **AgroAlerta AI** (`ai-se
 Verifica que el servicio esté activo.
 - **Respuesta `200`**: `{"status": "ok"}`
 
+### `GET /health/ready`
+Verifica disponibilidad de perfiles agronómicos y estado local de Ollama (`enabled`, `reachable`, `model_installed`, `max_concurrency`).
+
+### `GET /v1/profiles`
+Devuelve el catálogo de perfiles agronómicos configurados en `crop_profiles.json` (`demo`, `maiz_vegetativo`, `tomate_floracion`, `cafe_sombra`, `papa_tuberizacion`).
+
 ### `POST /v1/analyze`
 Evalúa las lecturas de un solo dispositivo (`Content-Length` máximo: `16384` bytes).
 - **Body JSON**:
@@ -24,6 +30,7 @@ Evalúa las lecturas de un solo dispositivo (`Content-Length` máximo: `16384` b
   {
     "device_id": "baliza-01",
     "parcel_id": "parcela-01",
+    "crop_profile": "tomate_floracion",
     "measurements": {
       "temperature_c": 28.5,
       "humidity_rh": 65.0,
@@ -32,13 +39,14 @@ Evalúa las lecturas de un solo dispositivo (`Content-Length` máximo: `16384` b
     }
   }
   ```
-- **Respuesta `200`**: incluye `parcel_id`, `device_id`, `analyzed_at`, `measurements`, `alerts`, `level` (`ok` | `low` | `medium` | `high`), `farmer_message`, `model_used` (`bool`) y `disclaimer`.
-- **Errores**: `400` (payload inválido), `401` (clave inválida o faltante), `413` (solicitud > 16 KB).
+  *(El campo `crop_profile` es opcional; por defecto usa `AGRO_DEFAULT_PROFILE` o `"demo"`).*
+- **Respuesta `200`**: incluye `parcel_id`, `device_id`, `crop_profile`, `analyzed_at`, `measurements`, `alerts`, `level` (`ok` | `low` | `medium` | `high`), `farmer_message`, `model_used` (`bool`) y `disclaimer`.
+- **Errores**: `400` (payload o `crop_profile` inválido), `401` (clave inválida o faltante), `413` (solicitud > 16 KB), `429` (rate limit excedido).
 
 ### `POST /v1/analyze-batch`
-Evalúa un documento consolidado `AgroAlerta 1.0.0` con hasta 3 nodos (`payload_baliza_climatica`, `payload_baliza_suelo`, `payload_nodo_dron`). `Content-Length` máximo: `262144` bytes.
-- **Respuesta `200`**: incluye `proyecto`, `version_esquema`, `analyzed_at`, `node_count`, `nodes`, `alerts_total`, `level`, `farmer_message`, `model_used` y `disclaimer`.
-- **Errores**: `400`, `401`, `413` (solicitud > 256 KB).
+Evalúa un documento consolidado `AgroAlerta 1.0.0` con hasta 3 nodos (`payload_baliza_climatica`, `payload_baliza_suelo`, `payload_nodo_dron`) y `crop_profile` opcional. `Content-Length` máximo: `262144` bytes.
+- **Respuesta `200`**: incluye `proyecto`, `version_esquema`, `crop_profile`, `analyzed_at`, `node_count`, `nodes`, `alerts_total`, `level`, `farmer_message`, `model_used` y `disclaimer`.
+- **Errores**: `400`, `401`, `413` (solicitud > 256 KB), `429`.
 
 ---
 
@@ -71,9 +79,10 @@ Procesa entre `1` y `20` imágenes en un solo request (máximo `150 MB` acumulad
 
 ### `POST /v1/vision/plant-instances` *(en `api_instances.py`)*
 Genera propuestas de hojas con SAM 2.1 (`sam2.1_t.pt`) dentro de cajas de plantas indicadas por el usuario.
+- **Autenticación**: Header `X-Agro-Key: <AGRO_API_KEY>` obligatorio.
 - **Body (`multipart/form-data`)**:
   - `file`: imagen (`JPG`, `PNG` o `WEBP`)
   - `plants_json`: JSON `{"plants": [{"plant_id": "planta_01", "bbox_xyxy": [x1, y1, x2, y2]}]}` (entre `1` y `12` regiones)
   - `include_overlay` *(opcional, bool)*: incluye `overlay_base64_jpeg`
   - `imgsz` *(opcional, int)*: entre `256` y `1536` (default `1024`)
-- **Errores**: `413`, `415`, `422` (`imgsz` o `plants_json` inválido), `503` (modelo SAM no disponible o error en inferencia).
+- **Errores**: `401`, `413`, `415`, `422` (`imgsz` o `plants_json` inválido), `429` (rate limit excedido), `503` (modelo SAM no disponible, cola ocupada o error en inferencia).
